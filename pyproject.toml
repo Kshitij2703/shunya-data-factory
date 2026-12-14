@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shunya-data-factory"
+version = "0.1.0"
+description = "Offline-first synthetic data, RAG, and tool-RL pipeline for Shunya."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy",
+  "pillow",
+  "pydantic>=2",
+  "fastembed",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["shunya_rag*", "shunya_factory*", "shunya_tools*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

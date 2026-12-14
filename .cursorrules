@@ -1,0 +1,40 @@
+# Shunya Data Factory — Cursor Rules
+
+Offline-first synthetic data, RAG, and tool-RL pipeline. Follow these rules on every change.
+
+## Language & typing
+
+- Target **Python 3.11+**.
+- Use **strict type hints** on all public functions, methods, and module-level APIs.
+- Prefer **Pydantic v2** (`BaseModel`, `Field`) for schemas, configs, and cross-tool return types.
+
+## Dependencies
+
+Keep the stack lightweight. Allowed core deps:
+
+- `numpy`
+- `pillow`
+- `pydantic`
+- `fastembed`
+- `pytest`
+
+Do **not** add LangChain, LangGraph, or other heavy agent frameworks.
+
+## Sprite / image invariants
+
+All sprite tensors and PNGs must be:
+
+- Strictly **32×32**
+- Premultiplied **RGBA**
+- `uint8` with **binary alpha** (`0` or `255`)
+- **Zero anti-aliasing**
+- Scaled only with `Image.Resampling.NEAREST`
+
+## Unified tool returns
+
+Every tool across Pixel Illustrator, Image Canvas, Game Maker, Animation, 3D Studio, Audio, and Video must return a unified **`AssetRef`** Pydantic model.
+
+## Tests
+
+- Write deterministic unit tests under `tests/` for every module.
+- Run `pytest` and ensure it passes before finishing any task.
