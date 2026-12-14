@@ -1,0 +1,9 @@
+# Generated / local data artifacts
+data/
+*.zip
+.cache/
+__pycache__/
+
+# Contact sheets are reviewable in PRs
+!docs/previews/
+!docs/previews/*.png
