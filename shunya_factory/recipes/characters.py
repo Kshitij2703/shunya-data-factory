@@ -1,21 +1,21 @@
-"""Six character / monster recipes: knight, mage, archer, rogue, goblin, skeleton."""
+"""Six character / monster recipes with hand-crafted 16-bit silhouettes."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from PIL import ImageDraw
+import numpy as np
 
 from shunya_factory._draw import (
     COLOR_NAME_TO_HEX,
-    blank_canvas,
+    MaterialRamp,
+    blank_rgba,
+    ensure_min_opaque_colors,
     finalize,
-    flip_horizontal,
-    hex_to_rgb,
-    light_color,
-    outline_color,
-    shade,
-    with_alpha,
+    make_ramp,
+    merge_palettes,
+    rgb_to_hex,
+    stamp_ramp_grid,
 )
 from shunya_factory.schema import RecipeOutput
 from shunya_rag.schemas import BlockoutPart
@@ -25,123 +25,354 @@ Facing = Literal["left", "right", "front", "back"]
 Pose = Literal["idle", "walk", "attack", "cast", "hurt"]
 
 
-def _palette(primary: str, accent: str, skin: str = "#E0B090") -> list[str]:
-    p = hex_to_rgb(primary)
-    a = hex_to_rgb(accent)
-    s = hex_to_rgb(skin)
-    dark = outline_color(p)
-    mid = shade(p, 0.75)
-    light = light_color(p)
+# Shared body chrome (skin / bone / leather accents).
+SKIN = make_ramp("#E0B090")
+BONE = make_ramp("#D8D0C0")
+LEATHER = make_ramp("#6A4A2A")
+STEEL = make_ramp("#C0C0C0")
+GOLD = make_ramp("#D4A017")
+
+
+def _side_knight(primary: MaterialRamp) -> list[str]:
+    # 18x26-ish silhouette: helmet, visor eyes, spaulders, breastplate, belt, boots, sword.
     return [
-        f"#{dark[0]:02X}{dark[1]:02X}{dark[2]:02X}",
-        primary.upper(),
-        f"#{mid[0]:02X}{mid[1]:02X}{mid[2]:02X}",
-        f"#{light[0]:02X}{light[1]:02X}{light[2]:02X}",
-        accent.upper(),
-        skin.upper(),
-        f"#{outline_color(a)[0]:02X}{outline_color(a)[1]:02X}{outline_color(a)[2]:02X}",
-        f"#{outline_color(s)[0]:02X}{outline_color(s)[1]:02X}{outline_color(s)[2]:02X}",
-        "#1A1A1A",
-        "#F0F0F0",
-        "#6A4A2A",
-        "#C0C0C0",
+        "......000000......",
+        ".....00333300.....",
+        "....0032222300....",
+        "....032eeee230....",
+        "....032eeee230....",
+        "....0032222300....",
+        ".....00000000.....",
+        "...00032222300....",
+        "..0033322223300...",
+        "..0322222222230...",
+        "..0322233332230...",
+        "..0322222222230...",
+        "..00322LLLL22300..",
+        "...0032LLLL2300...",
+        "...00322222300....",
+        "....0322002230....",
+        "....0320..0230....",
+        "....0320..0230....",
+        "....0000..0000....",
+        "....0110..0110....",
+        "....0110..0110....",
+        "....0000..0000....",
     ]
 
 
-def _item_color(item: str) -> tuple[int, int, int]:
-    mapping = {
-        "sword": (180, 180, 190),
-        "staff": (120, 80, 200),
-        "bow": (140, 90, 40),
-        "dagger": (160, 160, 170),
-        "shield": (60, 100, 160),
-        "none": (0, 0, 0),
-    }
-    return mapping.get(item, (160, 160, 160))
+def _side_mage(primary: MaterialRamp) -> list[str]:
+    return [
+        ".......000........",
+        "......00300.......",
+        ".....0032300......",
+        "....003222300.....",
+        "....032eeee230....",
+        "....032eeee230....",
+        "....003222300.....",
+        ".....0033300......",
+        "...000322223000...",
+        "..0033333333300...",
+        "..0322222222230...",
+        "..0322233322230...",
+        "..0322222222230...",
+        "..0032222222300...",
+        "...00322222300....",
+        "....032222230.....",
+        "....0320..0230....",
+        "....0320..0230....",
+        "....0000..0000....",
+        "....0110..0110....",
+        "....0110..0110....",
+        "....0000..0000....",
+    ]
 
 
-def _draw_side_body(
-    draw: ImageDraw.ImageDraw,
-    primary: tuple[int, int, int],
-    skin: tuple[int, int, int],
+def _side_archer(primary: MaterialRamp) -> list[str]:
+    return [
+        ".....0000000......",
+        "....003333300.....",
+        "....032eeee230....",
+        "....032eeee230....",
+        "....003222300.....",
+        ".....0000000......",
+        "...00032222300....",
+        "..0032222222300...",
+        "..0322233322230...",
+        "..03222LLLL2230...",
+        "..0322222222230...",
+        "..0032222222300...",
+        "...00322222300....",
+        "....0322002230....",
+        "....0320..0230....",
+        "....0320..0230....",
+        "....0000..0000....",
+        "....0110..0110....",
+        "....0110..0110....",
+        "....0000..0000....",
+    ]
+
+
+def _side_rogue(primary: MaterialRamp) -> list[str]:
+    return [
+        ".....0000000......",
+        "....001111100.....",
+        "....01eeee110.....",
+        "....01eeee110.....",
+        "....001111100.....",
+        ".....0000000......",
+        "...00022222300....",
+        "..0022222222300...",
+        "..0222233322230...",
+        "..02222LLLL2230...",
+        "..0222222222230...",
+        "..0022222222300...",
+        "...00222222300....",
+        "....0222002230....",
+        "....0220..0230....",
+        "....0220..0230....",
+        "....0000..0000....",
+        "....0110..0110....",
+        "....0110..0110....",
+        "....0000..0000....",
+    ]
+
+
+def _side_goblin(primary: MaterialRamp) -> list[str]:
+    return [
+        "...0..........0...",
+        "..00.00000000.00..",
+        "..0.003333300.0...",
+        "....032eeee230....",
+        "....032eeee230....",
+        "....003222300.....",
+        ".....0000000......",
+        "...00032222300....",
+        "..0032222222300...",
+        "..0322233322230...",
+        "..0322222222230...",
+        "..0032222222300...",
+        "...00322222300....",
+        "....0322002230....",
+        "....0320..0230....",
+        "....0320..0230....",
+        "....0000..0000....",
+        "....0110..0110....",
+        "....0110..0110....",
+        "....0000..0000....",
+    ]
+
+
+def _side_skeleton(primary: MaterialRamp) -> list[str]:
+    return [
+        ".....0000000......",
+        "....003333300.....",
+        "....032eeee230....",
+        "....032eeee230....",
+        "....003222300.....",
+        ".....0000000......",
+        "......032230......",
+        ".....00322300.....",
+        "....0032bb2300....",
+        "....032bbbb230....",
+        "....032bbbb230....",
+        "....0032bb2300....",
+        ".....00322300.....",
+        "......032230......",
+        ".....032..230.....",
+        ".....032..230.....",
+        ".....000..000.....",
+        ".....011..011.....",
+        ".....011..011.....",
+        ".....000..000.....",
+    ]
+
+
+def _topdown_body(primary: MaterialRamp) -> list[str]:
+    return [
+        "......000000......",
+        ".....00333300.....",
+        "....0032222300....",
+        "....032eeee230....",
+        "....0322222230....",
+        "....0032222300....",
+        "...000322223000...",
+        "..0033322223300...",
+        "..0322222222230...",
+        "..0322233322230...",
+        "..0322222222230...",
+        "..0032222222300...",
+        "...00322222300....",
+        "....000000000.....",
+    ]
+
+
+SIDE_TEMPLATES = {
+    "knight": _side_knight,
+    "mage": _side_mage,
+    "archer": _side_archer,
+    "rogue": _side_rogue,
+    "goblin": _side_goblin,
+    "skeleton": _side_skeleton,
+}
+
+
+def _draw_weapon(
+    canvas: np.ndarray,
+    item: str,
+    *,
     pose: Pose,
+    ox: int = 20,
+    oy: int = 8,
+) -> MaterialRamp:
+    if item == "sword":
+        ramp = STEEL
+        rows = [
+            "..0.",
+            ".030",
+            ".030",
+            ".030",
+            ".030",
+            ".030",
+            "0000",
+            ".1L1",
+            ".010",
+            ".010",
+        ]
+        extras = {"e": SKIN.base, "L": LEATHER.base, "b": BONE.base}
+        stamp_ramp_grid(canvas, rows, ox=ox + (1 if pose == "attack" else 0), oy=oy, ramp=ramp, extras=extras)
+        # Specular gleam on blade.
+        canvas[oy + 2, ox + 1, :3] = ramp.highlight
+        return ramp
+    if item == "staff":
+        ramp = make_ramp("#7A4CB8")
+        wood = LEATHER
+        rows = [
+            ".000.",
+            "03230",
+            "03g30",
+            "03230",
+            ".000.",
+            "..1..",
+            "..1..",
+            "..2..",
+            "..2..",
+            "..2..",
+            "..1..",
+            "..0..",
+        ]
+        extras = {"g": GOLD.highlight, "e": SKIN.base, "L": LEATHER.base, "b": BONE.base}
+        stamp_ramp_grid(canvas, rows, ox=ox - 1, oy=oy - 2, ramp=wood, extras=extras)
+        # Gem uses purple ramp overlaid on top of staff head.
+        stamp_ramp_grid(
+            canvas,
+            [".000.", "03230", "03g30", "03230", ".000."],
+            ox=ox - 1,
+            oy=oy - 2,
+            ramp=ramp,
+            extras={"g": (255, 240, 200)},
+        )
+        return ramp
+    if item == "bow":
+        ramp = LEATHER
+        rows = [
+            "..00",
+            ".030",
+            "0320",
+            "0320",
+            "0320",
+            "0320",
+            ".030",
+            "..00",
+        ]
+        stamp_ramp_grid(canvas, rows, ox=ox, oy=oy, ramp=ramp)
+        # String
+        for y in range(oy + 1, oy + 7):
+            canvas[y, ox + 3, :3] = STEEL.shadow
+            canvas[y, ox + 3, 3] = 255
+        return ramp
+    if item == "dagger":
+        ramp = STEEL
+        rows = [
+            ".0.",
+            "030",
+            "030",
+            "000",
+            ".L.",
+            ".0.",
+        ]
+        stamp_ramp_grid(canvas, rows, ox=ox, oy=oy + 2, ramp=ramp, extras={"L": LEATHER.base})
+        return ramp
+    if item == "shield":
+        ramp = make_ramp("#3C6EC4")
+        rows = [
+            ".0000.",
+            "033330",
+            "032230",
+            "032230",
+            "031130",
+            ".0000.",
+        ]
+        stamp_ramp_grid(canvas, rows, ox=7, oy=14, ramp=ramp)
+        canvas[15, 9, :3] = STEEL.highlight
+        canvas[15, 9, 3] = 255
+        return ramp
+    return primary_fallback(item)
+
+
+def primary_fallback(item: str) -> MaterialRamp:
+    return STEEL
+
+
+def _paint_side_character(
+    class_name: str,
+    primary: MaterialRamp,
+    skin: MaterialRamp,
     item: str,
-) -> None:
-    ink = with_alpha(outline_color(primary))
-    fill = with_alpha(primary)
-    hi = with_alpha(light_color(primary))
-    sk = with_alpha(skin)
-    sk_ink = with_alpha(outline_color(skin))
-
-    # Boots / legs
-    y_leg = 22 if pose != "walk" else 21
-    draw.rectangle([11, y_leg, 14, 27], fill=ink)
-    draw.rectangle([17, 22, 20, 27], fill=ink)
-    draw.rectangle([12, y_leg + 1, 13, 26], fill=with_alpha(shade(primary, 0.55)))
-    draw.rectangle([18, 23, 19, 26], fill=with_alpha(shade(primary, 0.55)))
-
-    # Torso
-    draw.rectangle([10, 14, 21, 22], fill=ink)
-    draw.rectangle([11, 15, 20, 21], fill=fill)
-    draw.rectangle([11, 15, 14, 17], fill=hi)  # top-left highlight
-
-    # Head
-    draw.rectangle([12, 6, 19, 13], fill=sk_ink)
-    draw.rectangle([13, 7, 18, 12], fill=sk)
-    draw.point((14, 9), fill=ink)
-    draw.point((17, 9), fill=ink)
-
-    # Arms + item
-    arm_y = 16 if pose not in {"attack", "cast"} else 14
-    draw.rectangle([8, arm_y, 10, arm_y + 5], fill=sk_ink)
-    draw.rectangle([9, arm_y + 1, 9, arm_y + 4], fill=sk)
-    draw.rectangle([21, arm_y, 23, arm_y + 5], fill=sk_ink)
-    draw.rectangle([22, arm_y + 1, 22, arm_y + 4], fill=sk)
+    pose: Pose,
+    facing: Facing,
+) -> np.ndarray:
+    canvas = blank_rgba()
+    rows = SIDE_TEMPLATES[class_name](primary)
+    # Pose: walk shifts a boot column; hurt darkens a cheek pixel after stamp.
+    oy = 3 if pose != "hurt" else 4
+    extras = {
+        "e": skin.base,
+        "L": LEATHER.base,
+        "b": BONE.base,
+        "g": GOLD.highlight,
+    }
+    # Eyes: dark sockets using outline of skin ramp.
+    extras["e"] = skin.base
+    stamp_ramp_grid(canvas, rows, ox=7, oy=oy, ramp=primary, extras=extras)
+    # Eye pupils
+    for ex, ey in ((12, oy + 3), (15, oy + 3)):
+        if 0 <= ey < 32 and 0 <= ex < 32 and canvas[ey, ex, 3] == 255:
+            canvas[ey, ex, :3] = skin.outline
+    # Belt buckle specular
+    canvas[oy + 12, 15, :3] = GOLD.highlight
+    canvas[oy + 12, 15, 3] = 255
 
     if item != "none":
-        ic = with_alpha(_item_color(item))
-        ic_ink = with_alpha(outline_color(_item_color(item)))
-        if item in {"sword", "dagger"}:
-            x = 23 if pose != "attack" else 24
-            draw.rectangle([x, 10, x + 1, 20], fill=ic_ink)
-            draw.rectangle([x, 11, x, 19], fill=ic)
-            draw.rectangle([x - 1, 18, x + 2, 19], fill=with_alpha((90, 60, 30)))
-        elif item == "staff":
-            draw.rectangle([23, 8, 24, 22], fill=ic_ink)
-            draw.rectangle([23, 9, 23, 21], fill=ic)
-            draw.ellipse([21, 5, 26, 10], fill=ic_ink)
-            draw.ellipse([22, 6, 25, 9], fill=ic)
-        elif item == "bow":
-            draw.arc([22, 10, 28, 22], start=270, end=90, fill=ic_ink)
-            draw.line([25, 11, 25, 21], fill=ic)
-        elif item == "shield":
-            draw.rectangle([6, 14, 10, 21], fill=ic_ink)
-            draw.rectangle([7, 15, 9, 20], fill=ic)
+        _draw_weapon(canvas, item, pose=pose, ox=22 if pose != "attack" else 23, oy=oy + 5)
+
+    if facing == "left":
+        canvas = canvas[:, ::-1, :].copy()
+    return canvas
 
 
-def _draw_topdown_body(
-    draw: ImageDraw.ImageDraw,
-    primary: tuple[int, int, int],
-    skin: tuple[int, int, int],
+def _paint_topdown_character(
+    primary: MaterialRamp,
+    skin: MaterialRamp,
     item: str,
-) -> None:
-    ink = with_alpha(outline_color(primary))
-    fill = with_alpha(primary)
-    hi = with_alpha(light_color(primary))
-    sk = with_alpha(skin)
-
-    # Shadow/body oval-ish blocks
-    draw.rectangle([8, 9, 23, 23], fill=ink)
-    draw.rectangle([9, 10, 22, 22], fill=fill)
-    draw.rectangle([9, 10, 14, 14], fill=hi)
-    # Head marker toward facing-forward (top)
-    draw.rectangle([12, 5, 19, 11], fill=with_alpha(outline_color(skin)))
-    draw.rectangle([13, 6, 18, 10], fill=sk)
+) -> np.ndarray:
+    canvas = blank_rgba()
+    rows = _topdown_body(primary)
+    extras = {"e": skin.base, "L": LEATHER.base, "b": BONE.base}
+    stamp_ramp_grid(canvas, rows, ox=7, oy=8, ramp=primary, extras=extras)
     if item != "none":
-        ic = with_alpha(_item_color(item))
-        draw.rectangle([20, 12, 27, 19], fill=with_alpha(outline_color(_item_color(item))))
-        draw.rectangle([21, 13, 26, 18], fill=ic)
-        draw.rectangle([21, 13, 23, 15], fill=with_alpha(light_color(_item_color(item))))
+        _draw_weapon(canvas, item, pose="idle", ox=22, oy=12)
+    return canvas
 
 
 def _character_recipe(
@@ -164,47 +395,43 @@ def _character_recipe(
     primary_hex = COLOR_NAME_TO_HEX.get(color_name, COLOR_NAME_TO_HEX[default_color])
     if color_name.startswith("#"):
         primary_hex = color_name
-    primary = hex_to_rgb(primary_hex)
-    skin = hex_to_rgb("#E0B090" if class_name != "skeleton" else "#D8D0C0")
-    if class_name == "goblin":
-        skin = hex_to_rgb("#6CB86C")
+
     if class_name == "skeleton":
-        primary = hex_to_rgb("#C8C2B4")
-        primary_hex = "#C8C2B4"
-
-    img = blank_canvas()
-    draw = ImageDraw.Draw(img)
-    if view == "topdown":
-        _draw_topdown_body(draw, primary, skin, item_name)
+        primary = BONE
+        skin = BONE
+        primary_hex = rgb_to_hex(BONE.base)
+    elif class_name == "goblin":
+        primary = make_ramp(primary_hex)
+        skin = make_ramp("#6CB86C")
     else:
-        _draw_side_body(draw, primary, skin, pose, item_name)
-        # Class accents
-        if class_name == "knight":
-            draw.rectangle([12, 14, 19, 16], fill=with_alpha(hex_to_rgb("#C0C0C0")))
-        elif class_name == "mage":
-            draw.polygon([(12, 5), (19, 5), (16, 2)], fill=with_alpha(primary))
-        elif class_name == "archer":
-            draw.rectangle([12, 5, 19, 7], fill=with_alpha(hex_to_rgb("#6A4A2A")))
-        elif class_name == "rogue":
-            draw.rectangle([12, 6, 19, 9], fill=with_alpha(hex_to_rgb("#2A2A2A")))
-        elif class_name == "goblin":
-            draw.point((12, 8), fill=with_alpha((40, 100, 40)))
-            draw.point((19, 8), fill=with_alpha((40, 100, 40)))
-        elif class_name == "skeleton":
-            draw.rectangle([13, 16, 18, 20], fill=with_alpha((240, 240, 240)))
+        primary = make_ramp(primary_hex)
+        skin = SKIN
 
-    if facing == "left" and view == "side":
-        img = flip_horizontal(img)
+    if view == "topdown":
+        canvas = _paint_topdown_character(primary, skin, item_name)
+    else:
+        canvas = _paint_side_character(class_name, primary, skin, item_name, pose, facing)
 
-    palette = _palette(primary_hex if not class_name == "skeleton" else "#C8C2B4", "#C0C0C0")
-    rgba = finalize(img, palette_hex=palette)
+    # Seeded micro-perturbation: nudge a highlight pixel (keeps silhouette).
+    rng = np.random.default_rng(seed)
+    ys, xs = np.where(canvas[:, :, 3] == 255)
+    if ys.size > 8:
+        for _ in range(2):
+            i = int(rng.integers(0, ys.size))
+            y, x = int(ys[i]), int(xs[i])
+            if canvas[y, x, :3].tolist() == list(primary.base):
+                canvas[y, x, :3] = primary.highlight if rng.random() < 0.5 else primary.shadow
 
-    # Pose / seed jitter: nudge a couple of pixels for walk/hurt (still in-bounds).
-    if pose == "hurt" and seed % 2 == 0:
-        rgba = rgba.copy()
-        # Darken a small bruise pixel if opaque.
-        if rgba[12, 16, 3] == 255:
-            rgba[12, 16, :3] = (80, 30, 30)
+    palette = merge_palettes(
+        primary.as_palette(),
+        skin.as_palette(),
+        LEATHER.as_palette(),
+        STEEL.as_palette(),
+        GOLD.as_palette(),
+        BONE.as_palette(),
+    )
+    rgba = finalize(canvas, palette_hex=palette)
+    rgba = ensure_min_opaque_colors(rgba, palette, minimum=4)
 
     parts = [
         BlockoutPart(query=f"{class_name} body", color=primary_hex.upper(), slot="body", scale=0.9),

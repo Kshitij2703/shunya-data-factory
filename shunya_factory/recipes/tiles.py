@@ -119,10 +119,12 @@ def _make_seamless_tile(
 
 
 def _paint_mossy_brick(rgb: np.ndarray, xx: np.ndarray, yy: np.ndarray, seed: int) -> None:
+    # Well-separated swatches so palette lock keeps >=4 unique colors.
     brick = hex_to_rgb("#6E5A4E")
-    mortar = hex_to_rgb("#3A3030")
-    moss = hex_to_rgb("#4A7A3A")
-    hi = light_color(brick)
+    mortar = hex_to_rgb("#2A2222")
+    moss = hex_to_rgb("#3CA05A")
+    hi = hex_to_rgb("#B09070")
+    shade_b = hex_to_rgb("#4A3A32")
     for y in range(32):
         for x in range(32):
             # Brick rows offset every other band; modulo for seam.
@@ -133,9 +135,14 @@ def _paint_mossy_brick(rgb: np.ndarray, xx: np.ndarray, yy: np.ndarray, seed: in
                 rgb[y, x] = mortar
             else:
                 h = _hash2(local_x // 8, y // 4, seed)
-                rgb[y, x] = hi if (h % 5 == 0 and (x + y) % 7 == 0) else brick
                 if h % 11 == 0:
                     rgb[y, x] = moss
+                elif h % 5 == 0 and (x + y) % 7 == 0:
+                    rgb[y, x] = hi
+                elif (x + y + h) % 9 == 0:
+                    rgb[y, x] = shade_b
+                else:
+                    rgb[y, x] = brick
 
 
 def _paint_cobble(rgb: np.ndarray, xx: np.ndarray, yy: np.ndarray, seed: int) -> None:
@@ -219,44 +226,77 @@ def _paint_planks(rgb: np.ndarray, xx: np.ndarray, yy: np.ndarray, seed: int) ->
 
 
 def _paint_cliff_edge(rgb: np.ndarray, xx: np.ndarray, yy: np.ndarray, seed: int) -> None:
-    """Tile edge: rock band with grassy top — still fully opaque seamless tile."""
+    """Organic cliff: jagged grass lip, dirt shelf, stratified rock faces."""
     rock = hex_to_rgb("#6E6A68")
     dark = shade(rock, 0.55)
+    mid = shade(rock, 0.75)
+    hi = light_color(rock)
     grass = hex_to_rgb("#3C8A3C")
+    grass_hi = light_color(grass)
     dirt = hex_to_rgb("#6A4A2A")
+    dirt_d = shade(dirt, 0.7)
     for y in range(32):
         for x in range(32):
-            # Horizontal strata with wrap on x.
-            h = _hash2(x, y // 3, seed)
-            if y < 8:
-                rgb[y, x] = grass if (h % 4) else light_color(grass)
-            elif y < 12:
-                rgb[y, x] = dirt
+            # Jagged seam thresholds, still periodic for seamless wrap.
+            jag = ((_hash2(x, 0, seed) % 5) - 2) + ((_hash2(x, 3, seed + 1) % 3) - 1)
+            grass_end = 7 + (jag // 2)
+            dirt_end = 11 + (jag % 3)
+            h = _hash2(x, y // 2, seed)
+            if y < grass_end:
+                rgb[y, x] = grass_hi if ((x + h) % 5 == 0) else grass
+                # Occasional overhang tuft.
+                if y == grass_end - 1 and h % 4 == 0:
+                    rgb[y, x] = dirt
+            elif y < dirt_end:
+                rgb[y, x] = dirt_d if ((x + y) % 6 == 0) else dirt
             else:
-                rgb[y, x] = dark if ((x + y + h) % 6 == 0) else rock
+                # Rock strata with cool shadowed cracks.
+                strata = (y + (_hash2(x, y // 4, seed) % 2)) // 3
+                crack = (_hash2(x, strata, seed) % 11) == 0
+                if crack:
+                    rgb[y, x] = dark
+                elif (x + strata) % 7 == 0:
+                    rgb[y, x] = hi
+                elif (x * 3 + y) % 5 == 0:
+                    rgb[y, x] = mid
+                else:
+                    rgb[y, x] = rock
 
 
 def _paint_shore(rgb: np.ndarray, xx: np.ndarray, yy: np.ndarray, seed: int) -> None:
+    """Irregular shoreline with foam flecks and deeper water pockets."""
     sand = hex_to_rgb("#D2C08A")
+    sand_hi = light_color(sand)
     wet = hex_to_rgb("#A89060")
+    wet_d = shade(wet, 0.75)
     water = hex_to_rgb("#3C7EC4")
+    water_hi = light_color(water)
     deep = hex_to_rgb("#2A5A9A")
+    foam = hex_to_rgb("#E8F0F8")
     for y in range(32):
         for x in range(32):
-            # Diagonal shoreline, seamless via modulo on (x+y).
-            band = (x + y + seed) % 32
-            if band < 10:
-                rgb[y, x] = sand if _hash2(x, y, seed) % 5 else light_color(sand)
-            elif band < 14:
-                rgb[y, x] = wet
-            elif band < 22:
-                rgb[y, x] = water
+            # Wavy seam via hash-perturbed diagonal, seamless mod 32.
+            wave = ((_hash2(x, 0, seed) % 5) - 2) + ((_hash2(0, y, seed + 9) % 3) - 1)
+            band = (x + y + seed + wave) % 32
+            h = _hash2(x, y, seed)
+            if band < 9:
+                rgb[y, x] = sand_hi if h % 6 == 0 else sand
+            elif band < 13:
+                rgb[y, x] = wet_d if h % 5 == 0 else wet
+                if h % 17 == 0:
+                    rgb[y, x] = foam
+            elif band < 21:
+                rgb[y, x] = water_hi if ((x + 2 * y) % 9 == 0) else water
+                if h % 23 == 0:
+                    rgb[y, x] = foam
             else:
-                rgb[y, x] = deep if (band + x) % 4 == 0 else water
+                rgb[y, x] = deep if ((band + x + h) % 4 == 0) else water
+                if h % 29 == 0:
+                    rgb[y, x] = water_hi
 
 
 def make_mossy_dungeon_brick(seed: int = 0, view: str = "topdown", biome: str = "dungeon", color: str = "brown", **_: object) -> RecipeOutput:
-    return _make_seamless_tile(
+    out = _make_seamless_tile(
         "tile.mossy_dungeon_brick",
         seed=seed,
         biome=biome,
@@ -265,6 +305,14 @@ def make_mossy_dungeon_brick(seed: int = 0, view: str = "topdown", biome: str = 
         base=hex_to_rgb("#6E5A4E"),
         paint_fn=_paint_mossy_brick,
     )
+    palette = ["#6E5A4E", "#2A2222", "#3CA05A", "#B09070", "#4A3A32", "#1A1A1A"]
+    rgba = np.asarray(out.rgba_32).copy()
+    snapped = snap_sprite(rgba, palette_hex=palette, remove_specks=False)
+    snapped[:, :, 3] = 255
+    snapped[31, :, :3] = snapped[0, :, :3]
+    snapped[:, 31, :3] = snapped[:, 0, :3]
+    snapped[31, 31, :3] = snapped[0, 0, :3]
+    return out.model_copy(update={"rgba_32": snapped})
 
 
 def make_cobblestone_road(seed: int = 0, view: str = "topdown", biome: str = "village", color: str = "silver", **_: object) -> RecipeOutput:
